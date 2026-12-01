@@ -1,76 +1,214 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Detector de Gestos con TensorFlow.js</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f1ece3; --ink: #14110f; --white: #ffffff;
+    --piedra: #ff6b4a; --papel: #ffd23f; --tijera: #4a6cf7;
+    --accent: #cfc8bb;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: "Space Grotesk", "Segoe UI", Arial, sans-serif;
+    color: var(--ink); background: var(--bg);
+    background-image: radial-gradient(#c9c1b3 1px, transparent 1px);
+    background-size: 22px 22px;
+    min-height: 100vh; padding: 28px 20px 40px;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  .tag {
+    display: inline-block; font: 700 11px "Space Mono", monospace;
+    border: 2px solid var(--ink); border-radius: 999px; padding: 4px 12px; background: var(--bg);
+  }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 14px 0 26px; flex-wrap: wrap; }
+  h1 { font-size: clamp(32px, 6vw, 56px); line-height: 1.02; letter-spacing: -0.03em; font-weight: 700; }
+  h1 .hl { background: var(--ink); color: var(--white); padding: 0 12px; border-radius: 6px; display: inline-block; margin-top: 6px; }
+  .chips { display: flex; gap: 8px; }
+  .chip { width: 34px; height: 34px; border: 2px solid var(--ink); border-radius: 9px; display: grid; place-items: center; font-size: 16px; box-shadow: 3px 3px 0 var(--ink); }
+  .chip:nth-child(1) { background: var(--piedra); } .chip:nth-child(2) { background: var(--papel); } .chip:nth-child(3) { background: var(--tijera); }
 
-    <title>Clasificador ML con TensorFlow.js</title>
-    <style>
-        body { font-family: Arial, sans-serif; text-align: center;
-        padding: 30px; background: #f4f6f9; }
-        button { padding: 12px 24px; font-size: 16px; background:
-        #003366; color: white; border: none; border-radius: 6px; cursor: pointer;
-        }
-        button:hover { background: #0055a5; }
-        #webcam-container { margin: 20px auto; }
-        #label-container { font-size: 18px; font-weight: bold; margin-top: 15px; }
-    </style>
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+  .card { background: var(--white); border: 3px solid var(--ink); border-radius: 20px; box-shadow: 6px 6px 0 var(--ink); padding: 16px; }
+  .cam-top { display: flex; justify-content: space-between; font: 700 12px "Space Mono", monospace; margin-bottom: 10px; }
+  .live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d62d20; margin-right: 6px; }
+  .live.on::before { animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .frame { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #d9d4ca; border: 2px solid var(--ink); }
+  .frame canvas { width: 100% !important; height: 100% !important; display: block; }
+  .frame .ph { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; font: 400 13px "Space Mono", monospace; color: #5a544b; }
+  .corner { position: absolute; width: 26px; height: 26px; border: 4px solid var(--papel); pointer-events: none; }
+  .tl { top: 10px; left: 10px; border-right: 0; border-bottom: 0; } .tr { top: 10px; right: 10px; border-left: 0; border-bottom: 0; }
+  .bl { bottom: 10px; left: 10px; border-right: 0; border-top: 0; } .br { bottom: 10px; right: 10px; border-left: 0; border-top: 0; }
+  #btn {
+    width: 100%; margin-top: 12px; padding: 13px; font: 700 15px "Space Grotesk", sans-serif; color: var(--ink);
+    background: var(--bg); border: 3px solid var(--ink); border-radius: 12px; cursor: pointer; box-shadow: 0 4px 0 var(--ink);
+    transition: transform .08s, box-shadow .08s;
+  }
+  #btn:hover:not(:disabled) { background: var(--papel); }
+  #btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  #btn:disabled { cursor: default; }
+  #btn:focus-visible { outline: 3px solid var(--tijera); outline-offset: 3px; }
+
+  .right { display: grid; gap: 18px; }
+  .result { display: flex; align-items: center; gap: 20px; padding: 20px; background: var(--white); transition: background .25s; }
+  .ring { --pct: 0; --c: var(--ink); width: 92px; height: 92px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    background: conic-gradient(var(--ink) calc(var(--pct) * 1%), rgba(255,255,255,.55) 0); border: 3px solid var(--ink); }
+  .ring span { width: 70px; height: 70px; border-radius: 50%; background: var(--white); display: grid; place-items: center; font-size: 36px; }
+  .res-label { font: 700 11px "Space Mono", monospace; opacity: .75; }
+  #res-name { font-size: clamp(30px, 5vw, 46px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  #res-conf { font: 400 14px "Space Mono", monospace; margin-top: 4px; }
+  .result.piedra { background: var(--piedra); } .result.papel { background: var(--papel); } .result.tijera { background: var(--tijera); color: var(--white); }
+
+  .bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .bar { position: relative; height: 250px; background: var(--white); border: 3px solid var(--ink); border-radius: 16px; overflow: hidden; }
+  .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; background: var(--c); transition: height .15s linear; }
+  .bar .emo { position: absolute; top: 10px; left: 12px; font-size: 22px; }
+  .bar .meta { position: absolute; left: 12px; bottom: 10px; font: 700 12px "Space Mono", monospace; line-height: 1.3; color: var(--ink); background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 6px; }
+  .status { display: flex; justify-content: space-between; font: 400 11px "Space Mono", monospace; gap: 8px; flex-wrap: wrap; }
+  .status b { background: var(--ink); color: var(--white); padding: 1px 6px; border-radius: 4px; }
+  footer { text-align: center; margin-top: 26px; font: 400 12px "Space Mono", monospace; color: #5a544b; }
+  #error { display: none; margin-top: 12px; padding: 10px 12px; border: 2px solid #d62d20; border-radius: 10px; background: #ffe7e3; font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { .live.on::before { animation: none; } .fill { transition: none; } }
+</style>
 </head>
 <body>
-    <h1>Detector de Gestos con TensorFlow.js</h1>
-    <button type="button" onclick="iniciar()">Iniciar Cámara y Modelo</button>
-    <div id="webcam-container"></div>
-    <div id="label-container"></div>
-<!-- Librerías de TensorFlow.js y Teachable Machine -->
-    <script
-    src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
-    <script
-    src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+<div class="wrap">
+  <header>
+    <div>
+      <span class="tag">LAB 07 · TEACHABLE MACHINE</span>
+      <h1>Detector de Gestos<br>con <span class="hl">TensorFlow.js</span></h1>
+    </div>
+    <div class="chips" aria-hidden="true"><div class="chip">✊</div><div class="chip">✋</div><div class="chip">✌️</div></div>
+  </header>
 
-    <script>
-    const URL_MODELO = "./my_model/";
-    let model, webcam, labelContainer, maxPredictions;
+  <main class="grid">
+    <section class="card" aria-label="Cámara">
+      <div class="cam-top"><span class="live" id="live">EN VIVO</span><span id="ms">-- ms</span></div>
+      <div class="frame" id="webcam-container">
+        <div class="ph" id="ph">Pulsa el botón para encender la cámara y cargar el modelo.</div>
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+      </div>
+      <button id="btn" type="button" onclick="iniciar()">Iniciar cámara y modelo</button>
+      <div id="error" role="alert"></div>
+    </section>
 
-    async function iniciar() {
-        const modelURL = URL_MODELO + "model.json";
-        const metadataURL = URL_MODELO + "metadata.json";
+    <section class="right" aria-live="polite">
+      <div class="card result" id="result">
+        <div class="ring" id="ring"><span id="res-emo">🤔</span></div>
+        <div>
+          <div class="res-label">Gesto detectado</div>
+          <div id="res-name">Esperando…</div>
+          <div id="res-conf">0.0% de confianza</div>
+        </div>
+      </div>
+      <div class="bars" id="label-container"></div>
+      <div class="status"><span>Motor <b id="backend">--</b></span><span id="nclases">0 clases</span><span>cada 150 ms</span></div>
+    </section>
+  </main>
+  <footer>Todo se procesa en tu navegador · ninguna imagen sale de tu PC</footer>
+</div>
 
-        // 1. Cargar el modelo exportado con TensorFlow.js
-        model = await tmImage.load(modelURL, metadataURL);
-        maxPredictions = model.getTotalClasses();
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+<script>
+  // Carpeta del modelo: debe coincidir con el nombre de tu carpeta en VS Code
+  const URL_MODELO = "./tm-my-image-model/";
+  const INTERVALO = 150; // ms entre predicciones
 
-        // 2. Configurar y encender la cámara web (250x250, efecto espejo activado)
-        webcam = new tmImage.Webcam(250, 250, true);
-        await webcam.setup();
-        await webcam.play();
-        window.requestAnimationFrame(loop);
+  const ESTILOS = {
+    piedra: { emoji: "✊", color: "#ff6b4a", cls: "piedra" },
+    papel:  { emoji: "✋", color: "#ffd23f", cls: "papel" },
+    tijera: { emoji: "✌️", color: "#4a6cf7", cls: "tijera" }
+  };
+  const FALLBACK = { emoji: "🤚", color: "#14110f", cls: "" };
+  const estilo = n => ESTILOS[n.trim().toLowerCase()] || FALLBACK;
 
-        // 3. Mostrar la cámara y preparar los contenedores de resultados
+  let model, webcam, maxPredictions, ultimo = 0;
+  const $ = id => document.getElementById(id);
 
-        document.getElementById("webcam-container").innerHTML = "";
-        document.getElementById("webcam-container").appendChild(webcam.canvas);
-        labelContainer = document.getElementById("label-container");
-        labelContainer.innerHTML = "";
-        for (let i = 0; i < maxPredictions; i++) {
-            labelContainer.appendChild(document.createElement("div"));
-        }
+  async function iniciar() {
+    const btn = $("btn"), err = $("error");
+    err.style.display = "none";
+    btn.disabled = true;
+    btn.textContent = "Cargando modelo…";
+    try {
+      // 1. Cargar el modelo exportado
+      model = await tmImage.load(URL_MODELO + "model.json", URL_MODELO + "metadata.json");
+      maxPredictions = model.getTotalClasses();
+
+      // 2. Encender la cámara (320x320, efecto espejo)
+      webcam = new tmImage.Webcam(320, 320, true);
+      await webcam.setup();
+      await webcam.play();
+
+      // 3. Mostrar cámara y crear tarjetas de clases
+      const cont = $("webcam-container");
+      $("ph").remove();
+      cont.insertBefore(webcam.canvas, cont.firstChild);
+
+      const labels = model.getClassLabels();
+      const bars = $("label-container");
+      bars.innerHTML = "";
+      labels.forEach((nombre, i) => {
+        const e = estilo(nombre);
+        const d = document.createElement("div");
+        d.className = "bar";
+        d.style.setProperty("--c", e.color);
+        d.innerHTML = `<div class="fill" id="fill${i}"></div><span class="emo">${e.emoji}</span>
+          <div class="meta">${nombre}<br><span id="pct${i}">0.0%</span></div>`;
+        bars.appendChild(d);
+      });
+
+      $("nclases").textContent = `${maxPredictions} clases`;
+      $("backend").textContent = tf.getBackend();
+      $("live").classList.add("on");
+      btn.textContent = "● Cámara activa";
+      window.requestAnimationFrame(loop);
+    } catch (e) {
+      console.error(e);
+      btn.disabled = false;
+      btn.textContent = "Reintentar";
+      err.style.display = "block";
+      err.textContent = "No se pudo iniciar: revisa que la carpeta del modelo se llame '" +
+        URL_MODELO.replace(/\.?\//g, "") + "', que uses Live Server y que hayas dado permiso a la cámara.";
     }
+  }
 
-    async function loop() {
-        webcam.update();
-        await predecir();
-        window.requestAnimationFrame(loop);
+  async function loop(t) {
+    webcam.update();
+    if (t - ultimo >= INTERVALO) {
+      ultimo = t;
+      const inicio = performance.now();
+      await predecir();
+      $("ms").textContent = Math.round(performance.now() - inicio) + " ms";
     }
+    window.requestAnimationFrame(loop);
+  }
 
-    async function predecir() {
-        const predicciones = await model.predict(webcam.canvas);
-        for (let i = 0; i < maxPredictions; i++) {
-            const porcentaje = (predicciones[i].probability * 100).toFixed(1);
-            labelContainer.childNodes[i].innerHTML =
-            `${predicciones[i].className}: ${porcentaje}%`;
-        }
-    }
-    </script>
+  async function predecir() {
+    const preds = await model.predict(webcam.canvas);
+    let mejor = preds[0];
+    preds.forEach((p, i) => {
+      const pct = p.probability * 100;
+      $("fill" + i).style.height = pct + "%";
+      $("pct" + i).textContent = pct.toFixed(1) + "%";
+      if (p.probability > mejor.probability) mejor = p;
+    });
+    const e = estilo(mejor.className), pct = mejor.probability * 100;
+    $("result").className = "card result " + e.cls;
+    $("ring").style.setProperty("--pct", pct.toFixed(1));
+    $("res-emo").textContent = e.emoji;
+    $("res-name").textContent = mejor.className;
+    $("res-conf").textContent = pct.toFixed(1) + "% de confianza";
+  }
+</script>
 </body>
 </html>
-        
